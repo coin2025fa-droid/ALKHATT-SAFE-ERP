@@ -69,23 +69,76 @@ jobs:
 
       - name: Install application icon
         run: |
+          # Remove the conflicting color file before copying icon resources
+          rm -f package/android-res/values/colors.xml
+
+          # Copy the remaining icon resources
           cp -R package/android-res/. android/app/src/main/res/
 
+          # Set the adaptive icon background without duplicate resources
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
+          from pathlib import Path
 
-          path = "android/app/src/main/AndroidManifest.xml"
-          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          res = Path("android/app/src/main/res")
+          ns = "{http://schemas.android.com/apk/res/android}"
 
-          tree = ET.parse(path)
+          found = []
+
+          for file in (res / "values").glob("*.xml"):
+              tree = ET.parse(file)
+              root = tree.getroot()
+
+              for element in root.findall("color"):
+                  if element.get("name") == "ic_launcher_background":
+                      found.append((file, tree, element))
+
+          if found:
+              file, tree, element = found[0]
+              element.text = "#006B3C"
+              tree.write(file, encoding="utf-8", xml_declaration=True)
+
+              for duplicate_file, duplicate_tree, duplicate_element in found[1:]:
+                  duplicate_tree.getroot().remove(duplicate_element)
+                  duplicate_tree.write(
+                      duplicate_file,
+                      encoding="utf-8",
+                      xml_declaration=True
+                  )
+          else:
+              values = res / "values"
+              values.mkdir(parents=True, exist_ok=True)
+              root = ET.Element("resources")
+              color = ET.SubElement(
+                  root,
+                  "color",
+                  {"name": "ic_launcher_background"}
+              )
+              color.text = "#006B3C"
+              ET.ElementTree(root).write(
+                  values / "ic_launcher_background.xml",
+                  encoding="utf-8",
+                  xml_declaration=True
+              )
+
+          # Set launcher icons in Android manifest
+          manifest = Path("android/app/src/main/AndroidManifest.xml")
+          ET.register_namespace("android", ns[1:-1])
+
+          tree = ET.parse(manifest)
           root = tree.getroot()
           app = root.find("application")
 
-          ns = "{http://schemas.android.com/apk/res/android}"
           app.set(ns + "icon", "@mipmap/ic_launcher")
           app.set(ns + "roundIcon", "@mipmap/ic_launcher_round")
 
-          tree.write(path, encoding="utf-8", xml_declaration=True)
+          tree.write(
+              manifest,
+              encoding="utf-8",
+              xml_declaration=True
+          )
+
+          print("Launcher icon resources configured successfully.")
           PY
 
       - name: Build APK
