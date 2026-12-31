@@ -1,0 +1,86 @@
+
+name: Build ALKHATT SAFE ERP APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'alkhatt-safe-erp-v44-with-icon.zip'
+      - '.github/workflows/build-apk.yml'
+    branches:
+      - main
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Setup Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Prepare web application
+        run: |
+          unzip -q alkhatt-safe-erp-v44-with-icon.zip -d package
+          mkdir -p www
+          cp package/web/index.html www/index.html
+
+      - name: Create Capacitor project
+        run: |
+          cat > package.json <<'EOF'
+          {
+            "name": "alkhatt-safe-erp",
+            "version": "44.0.0",
+            "private": true,
+            "dependencies": {
+              "@capacitor/core": "latest",
+              "@capacitor/android": "latest"
+            },
+            "devDependencies": {
+              "@capacitor/cli": "latest"
+            }
+          }
+          EOF
+
+          cat > capacitor.config.json <<'EOF'
+          {
+            "appId": "com.alkhatt.safeerp",
+            "appName": "الخط الآمن ERP",
+            "webDir": "www"
+          }
+          EOF
+
+          npm install
+          npx cap add android
+          npx cap sync android
+
+      - name: Install application icon
+        run: |
+          cp -R package/android-res/. android/app/src/main/res/
+          sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' android/app/src/main/AndroidManifest.xml
+
+      - name: Build APK
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: ALKHATT-SAFE-ERP-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
