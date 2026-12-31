@@ -4,11 +4,11 @@ name: Build ALKHATT SAFE ERP APK
 on:
   workflow_dispatch:
   push:
+    branches:
+      - main
     paths:
       - 'alkhatt-safe-erp-v44-with-icon.zip'
       - '.github/workflows/build-apk.yml'
-    branches:
-      - main
 
 permissions:
   contents: read
@@ -46,11 +46,11 @@ jobs:
             "version": "44.0.0",
             "private": true,
             "dependencies": {
-              "@capacitor/core": "latest",
-              "@capacitor/android": "latest"
+              "@capacitor/core": "7.4.3",
+              "@capacitor/android": "7.4.3"
             },
             "devDependencies": {
-              "@capacitor/cli": "latest"
+              "@capacitor/cli": "7.4.3"
             }
           }
           EOF
@@ -70,7 +70,23 @@ jobs:
       - name: Install application icon
         run: |
           cp -R package/android-res/. android/app/src/main/res/
-          sed -i 's/<application/<application android:icon="@mipmap\/ic_launcher" android:roundIcon="@mipmap\/ic_launcher_round"/' android/app/src/main/AndroidManifest.xml
+
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+
+          path = "android/app/src/main/AndroidManifest.xml"
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+
+          tree = ET.parse(path)
+          root = tree.getroot()
+          app = root.find("application")
+
+          ns = "{http://schemas.android.com/apk/res/android}"
+          app.set(ns + "icon", "@mipmap/ic_launcher")
+          app.set(ns + "roundIcon", "@mipmap/ic_launcher_round")
+
+          tree.write(path, encoding="utf-8", xml_declaration=True)
+          PY
 
       - name: Build APK
         run: |
