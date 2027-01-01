@@ -7,6 +7,7 @@ on:
       - main
     paths:
       - 'alkhatt-safe-erp-v44-with-icon.zip'
+      - 'capacitor-github-starter.zip'
       - '.github/workflows/build-apk.yml'
 
 permissions:
@@ -40,12 +41,17 @@ jobs:
           if [ ! -f "$ZIP_FILE" ]; then
             ZIP_FILE=$(ls -t alkhatt-safe-erp*.zip 2>/dev/null | head -n 1 || true)
           fi
+          if [ -z "$ZIP_FILE" ] && [ -f "capacitor-github-starter.zip" ]; then
+            ZIP_FILE="capacitor-github-starter.zip"
+          fi
           test -n "$ZIP_FILE"
 
           unzip -q "$ZIP_FILE" -d package
 
           if [ -f "package/web/index.html" ]; then
             cp -r package/web/* www/
+          elif [ -f "package/www/index.html" ]; then
+            cp -r package/www/* www/
           elif [ -f "package/index.html" ]; then
             cp -r package/* www/
           else
