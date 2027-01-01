@@ -6,7 +6,7 @@ on:
     branches:
       - main
     paths:
-      - 'alkhatt-safe-erp-v44-with-icon.zip'
+      - 'alkhatt-safe-erp-v48-pdf-print-fix.zip'
       - 'capacitor-github-starter.zip'
       - '.github/workflows/build-apk.yml'
 
@@ -34,137 +34,160 @@ jobs:
 
       - name: Prepare web application
         run: |
+          set -e
           rm -rf package www
           mkdir -p package www
 
-          ZIP_FILE="alkhatt-safe-erp-v44-with-icon.zip"
+          ZIP_FILE="alkhatt-safe-erp-v48-pdf-print-fix.zip"
           if [ ! -f "$ZIP_FILE" ]; then
-            ZIP_FILE=$(ls -t alkhatt-safe-erp*.zip 2>/dev/null | head -n 1 || true)
+            ZIP_FILE=$(ls -t alkhatt-safe-erp-v*.zip 2>/dev/null | head -n 1 || true)
           fi
           if [ -z "$ZIP_FILE" ] && [ -f "capacitor-github-starter.zip" ]; then
             ZIP_FILE="capacitor-github-starter.zip"
           fi
-          test -n "$ZIP_FILE"
+          test -n "$ZIP_FILE" || { echo "ERP ZIP file not found"; exit 1; }
+          echo "Using $ZIP_FILE"
 
           unzip -q "$ZIP_FILE" -d package
-
           if [ -f "package/web/index.html" ]; then
-            cp -r package/web/* www/
+            cp -R package/web/. www/
           elif [ -f "package/www/index.html" ]; then
-            cp -r package/www/* www/
+            cp -R package/www/. www/
           elif [ -f "package/index.html" ]; then
-            cp -r package/* www/
+            cp -R package/. www/
           else
-            HTML_FILE=$(find package -name "*.html" | head -n 1)
-            test -n "$HTML_FILE"
+            HTML_FILE=$(find package -type f -name "*.html" | head -n 1)
+            test -n "$HTML_FILE" || { echo "index.html not found in ZIP"; exit 1; }
             cp "$HTML_FILE" www/index.html
           fi
+          test -f www/index.html
 
       - name: Create Capacitor project
         run: |
-          cat > package.json <<'EOF'
+          cat > package.json <<'EOF_PACKAGE'
           {
             "name": "alkhatt-safe-erp",
-            "version": "44.0.0",
+            "version": "48.0.0",
             "private": true,
             "dependencies": {
               "@capacitor/core": "7.4.3",
-              "@capacitor/android": "7.4.3"
+              "@capacitor/android": "7.4.3",
+              "@capacitor/app": "7.1.0"
             },
             "devDependencies": {
               "@capacitor/cli": "7.4.3"
             }
           }
-          EOF
+          EOF_PACKAGE
 
-          cat > capacitor.config.json <<'EOF'
+          cat > capacitor.config.json <<'EOF_CONFIG'
           {
             "appId": "com.alkhatt.safeerp",
             "appName": "الخط الآمن ERP",
             "webDir": "www"
           }
-          EOF
+          EOF_CONFIG
 
           npm install
           npx cap add android
           npx cap sync android
 
+      - name: Connect Android hardware Back button to app navigation
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path('www/index.html')
+          s = p.read_text(encoding='utf-8')
+          marker = 'ALKHATT_CAPACITOR_ANDROID_BACK_HANDLER_V1'
+          if marker not in s:
+              script = r'''<script>
+          /* ALKHATT_CAPACITOR_ANDROID_BACK_HANDLER_V1 */
+          (function () {
+            function attachBackHandler() {
+              const cap = window.Capacitor;
+              const app = cap && cap.Plugins && cap.Plugins.App;
+              if (!app || typeof app.addListener !== 'function') return false;
+              if (window.__alkhattNativeBackAttached) return true;
+              window.__alkhattNativeBackAttached = true;
+              app.addListener('backButton', function () {
+                // Let the app's existing popstate handler restore the previous tab
+                // or close the in-app document preview instead of exiting Android.
+                try {
+                  window.history.back();
+                } catch (e) {
+                  window.dispatchEvent(new PopStateEvent('popstate', { state: history.state }));
+                }
+              });
+              return true;
+            }
+            if (!attachBackHandler()) {
+              let tries = 0;
+              const timer = setInterval(function () {
+                tries++;
+                if (attachBackHandler() || tries >= 30) clearInterval(timer);
+              }, 250);
+            }
+          })();
+          </script>'''
+              if '</body>' in s:
+                  s = s.replace('</body>', script + '</body>', 1)
+              else:
+                  s += script
+              p.write_text(s, encoding='utf-8')
+          print('Android hardware-back bridge injected.')
+          PY
+
       - name: Install application icon
         run: |
           if [ -d "package/android-res" ]; then
-            rm -f package/android-res/values/colors.xml
             cp -R package/android-res/. android/app/src/main/res/
           fi
 
           mkdir -p android/app/src/main/res/values
-          cat > android/app/src/main/res/values/ic_launcher_background.xml <<'EOF'
+          cat > android/app/src/main/res/values/ic_launcher_background.xml <<'EOF_COLOR'
           <?xml version="1.0" encoding="utf-8"?>
           <resources>
               <color name="ic_launcher_background">#006B3C</color>
           </resources>
-          EOF
+          EOF_COLOR
 
           if [ -f "android/app/src/main/res/drawable/ic_launcher_foreground.png" ]; then
             mkdir -p android/app/src/main/res/mipmap-anydpi-v26
-            cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF'
+            cat > android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml <<'EOF_ICON'
           <?xml version="1.0" encoding="utf-8"?>
           <adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
               <background android:drawable="@color/ic_launcher_background"/>
               <foreground android:drawable="@drawable/ic_launcher_foreground"/>
           </adaptive-icon>
-          EOF
-
-            cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml \
-               android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
+          EOF_ICON
+            cp android/app/src/main/res/mipmap-anydpi-v26/ic_launcher.xml android/app/src/main/res/mipmap-anydpi-v26/ic_launcher_round.xml
           fi
 
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
-
-          res = Path("android/app/src/main/res")
-          ns = "{http://schemas.android.com/apk/res/android}"
-
-          found = []
-          values_dir = res / "values"
-          if values_dir.exists():
-              for file in sorted(values_dir.glob("*.xml")):
-                  tree = ET.parse(file)
-                  root = tree.getroot()
-                  for element in root.findall("color"):
-                      if element.get("name") == "ic_launcher_background":
-                          found.append((file, tree, element))
-
-          if found:
-              file, tree, element = found[0]
-              element.text = "#006B3C"
-              tree.write(file, encoding="utf-8", xml_declaration=True)
-
-              for duplicate_file, duplicate_tree, duplicate_element in found[1:]:
-                  duplicate_tree.getroot().remove(duplicate_element)
-                  duplicate_tree.write(
-                      duplicate_file,
-                      encoding="utf-8",
-                      xml_declaration=True
-                  )
-
-          manifest = Path("android/app/src/main/AndroidManifest.xml")
-          ET.register_namespace("android", ns[1:-1])
-
+          res = Path('android/app/src/main/res')
+          ns = '{http://schemas.android.com/apk/res/android}'
+          values = res / 'values'
+          values.mkdir(parents=True, exist_ok=True)
+          color_file = values / 'ic_launcher_background.xml'
+          ET.register_namespace('', 'http://schemas.android.com/apk/res/android')
+          if color_file.exists():
+              tree = ET.parse(color_file)
+              root = tree.getroot()
+              for node in list(root.findall('color')):
+                  if node.get('name') == 'ic_launcher_background':
+                      root.remove(node)
+              ET.SubElement(root, 'color', {'name': 'ic_launcher_background'}).text = '#006B3C'
+              tree.write(color_file, encoding='utf-8', xml_declaration=True)
+          manifest = Path('android/app/src/main/AndroidManifest.xml')
           tree = ET.parse(manifest)
           root = tree.getroot()
-          app = root.find("application")
-
-          app.set(ns + "icon", "@mipmap/ic_launcher")
-          app.set(ns + "roundIcon", "@mipmap/ic_launcher_round")
-
-          tree.write(
-              manifest,
-              encoding="utf-8",
-              xml_declaration=True
-          )
-
-          print("Launcher icon resources configured successfully.")
+          app = root.find('application')
+          app.set(ns + 'icon', '@mipmap/ic_launcher')
+          app.set(ns + 'roundIcon', '@mipmap/ic_launcher_round')
+          tree.write(manifest, encoding='utf-8', xml_declaration=True)
+          print('Launcher icon resources configured.')
           PY
 
       - name: Build APK
@@ -176,6 +199,6 @@ jobs:
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: ALKHATT-SAFE-ERP-APK
+          name: ALKHATT-SAFE-ERP-APK-V48
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
