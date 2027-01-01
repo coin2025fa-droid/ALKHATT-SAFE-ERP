@@ -1,4 +1,3 @@
-
 name: Build ALKHATT SAFE ERP APK
 
 on:
@@ -34,9 +33,26 @@ jobs:
 
       - name: Prepare web application
         run: |
-          unzip -q alkhatt-safe-erp-v44-with-icon.zip -d package
-          mkdir -p www
-          cp package/web/index.html www/index.html
+          rm -rf package www
+          mkdir -p package www
+
+          ZIP_FILE="alkhatt-safe-erp-v44-with-icon.zip"
+          if [ ! -f "$ZIP_FILE" ]; then
+            ZIP_FILE=$(ls -t alkhatt-safe-erp*.zip 2>/dev/null | head -n 1 || true)
+          fi
+          test -n "$ZIP_FILE"
+
+          unzip -q "$ZIP_FILE" -d package
+
+          if [ -f "package/web/index.html" ]; then
+            cp -r package/web/* www/
+          elif [ -f "package/index.html" ]; then
+            cp -r package/* www/
+          else
+            HTML_FILE=$(find package -name "*.html" | head -n 1)
+            test -n "$HTML_FILE"
+            cp "$HTML_FILE" www/index.html
+          fi
 
       - name: Create Capacitor project
         run: |
@@ -69,13 +85,11 @@ jobs:
 
       - name: Install application icon
         run: |
-          # Remove the conflicting color file before copying icon resources
-          rm -f package/android-res/values/colors.xml
+          if [ -d "package/android-res" ]; then
+            rm -f package/android-res/values/colors.xml
+            cp -R package/android-res/. android/app/src/main/res/
+          fi
 
-          # Copy the remaining icon resources
-          cp -R package/android-res/. android/app/src/main/res/
-
-          # Set the adaptive icon background without duplicate resources
           python3 - <<'PY'
           import xml.etree.ElementTree as ET
           from pathlib import Path
@@ -84,14 +98,14 @@ jobs:
           ns = "{http://schemas.android.com/apk/res/android}"
 
           found = []
-
-          for file in (res / "values").glob("*.xml"):
-              tree = ET.parse(file)
-              root = tree.getroot()
-
-              for element in root.findall("color"):
-                  if element.get("name") == "ic_launcher_background":
-                      found.append((file, tree, element))
+          values_dir = res / "values"
+          if values_dir.exists():
+              for file in values_dir.glob("*.xml"):
+                  tree = ET.parse(file)
+                  root = tree.getroot()
+                  for element in root.findall("color"):
+                      if element.get("name") == "ic_launcher_background":
+                          found.append((file, tree, element))
 
           if found:
               file, tree, element = found[0]
@@ -106,8 +120,7 @@ jobs:
                       xml_declaration=True
                   )
           else:
-              values = res / "values"
-              values.mkdir(parents=True, exist_ok=True)
+              values_dir.mkdir(parents=True, exist_ok=True)
               root = ET.Element("resources")
               color = ET.SubElement(
                   root,
@@ -116,12 +129,11 @@ jobs:
               )
               color.text = "#006B3C"
               ET.ElementTree(root).write(
-                  values / "ic_launcher_background.xml",
+                  values_dir / "ic_launcher_background.xml",
                   encoding="utf-8",
                   xml_declaration=True
               )
 
-          # Set launcher icons in Android manifest
           manifest = Path("android/app/src/main/AndroidManifest.xml")
           ET.register_namespace("android", ns[1:-1])
 
