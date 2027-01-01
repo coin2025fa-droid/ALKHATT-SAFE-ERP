@@ -6,7 +6,7 @@ on:
     branches:
       - main
     paths:
-      - 'alkhatt-safe-erp-v48-pdf-print-fix.zip'
+      - 'alkhatt-safe-erp-v44-with-icon.zip'
       - 'capacitor-github-starter.zip'
       - '.github/workflows/build-apk.yml'
 
@@ -38,7 +38,7 @@ jobs:
           rm -rf package www
           mkdir -p package www
 
-          ZIP_FILE="alkhatt-safe-erp-v48-pdf-print-fix.zip"
+          ZIP_FILE="alkhatt-safe-erp-v44-with-icon.zip"
           if [ ! -f "$ZIP_FILE" ]; then
             ZIP_FILE=$(ls -t alkhatt-safe-erp-v*.zip 2>/dev/null | head -n 1 || true)
           fi
@@ -171,7 +171,7 @@ jobs:
           values = res / 'values'
           values.mkdir(parents=True, exist_ok=True)
           color_file = values / 'ic_launcher_background.xml'
-          ET.register_namespace('', 'http://schemas.android.com/apk/res/android')
+          ET.register_namespace('android', 'http://schemas.android.com/apk/res/android')
           if color_file.exists():
               tree = ET.parse(color_file)
               root = tree.getroot()
@@ -184,6 +184,8 @@ jobs:
           tree = ET.parse(manifest)
           root = tree.getroot()
           app = root.find('application')
+          if app is None:
+              raise SystemExit('AndroidManifest.xml has no <application> element')
           app.set(ns + 'icon', '@mipmap/ic_launcher')
           app.set(ns + 'roundIcon', '@mipmap/ic_launcher_round')
           tree.write(manifest, encoding='utf-8', xml_declaration=True)
